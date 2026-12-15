@@ -208,7 +208,7 @@ class Store:
         """, (binding_id,))
         db.execute("UPDATE bindings SET active = 0 WHERE id = ? AND active = 1", (binding_id,))
 
-    def bind(self, cc_dict, desktop_dict, *, expected_conflicts=None):
+    def bind(self, cc_dict, desktop_dict, *, expected_conflicts=None, replace_id=None):
         """Return the integer binding ID. desktop is always the native thread UUID."""
         cc = _text(cc_dict.get("id"), "cc.id")
         native_cc = _uuid(cc_dict.get("native_id"), "cc.native_id")
@@ -220,6 +220,14 @@ class Store:
                 SELECT id, cc, native_cc, desktop, desktop_host FROM bindings
                 WHERE active = 1 AND (cc = ? OR native_cc = ? OR desktop = ? OR desktop_host = ?)
             """, keys).fetchall()
+            if replace_id is not None:
+                if any(row["id"] != replace_id for row in conflicts):
+                    raise ValueError("新会话已被其他配对占用，原配对保留。")
+                if conflicts and tuple(conflicts[0])[1:] == keys:
+                    return replace_id
+                self._check_replace(db,replace_id)
+                self._retire(db,replace_id)
+                conflicts=[]
             if expected_conflicts is not None and {str(r["id"]) for r in conflicts} != set(expected_conflicts):
                 raise ValueError("相关配对已变更，请刷新列表并重新确认。")
             for row in conflicts:
@@ -232,8 +240,17 @@ class Store:
             """, (*keys, cc_dict["title"], cc_dict["cwd"],
                   desktop_dict["title"], desktop_dict["cwd"])).lastrowid
 
-    def unbind(self, id):
+    @staticmethod
+    def _check_replace(db,binding):
+        if not db.execute("SELECT 1 FROM bindings WHERE id=? AND active=1",(binding,)).fetchone():
+            raise ValueError("原配对已经变化，请刷新后核对。")
+        if db.execute("SELECT 1 FROM mail WHERE binding_id=? AND state='queued'",(binding,)).fetchone():
+            raise ValueError("还有消息等待投递，请先连接 Opus 桥。")
+
+    def unbind(self, id, *, protect_queue=False):
         with self._write() as db:
+            if protect_queue:
+                self._check_replace(db,id)
             self._retire(db, id)
 
     @staticmethod

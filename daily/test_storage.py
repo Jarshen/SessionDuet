@@ -45,6 +45,22 @@ class StorageTests(unittest.TestCase):
         """, (mail_id, self.binding, state, reply_mode))
         return mail_id
 
+    def test_workspace_pending_keeps_pair_and_mail(self):
+        message = self.incoming("queued", "none")
+        with self.assertRaisesRegex(ValueError, "等待投递"):
+            self.store.bind(session("other"), session("new"), replace_id=self.binding)
+        with self.assertRaisesRegex(ValueError, "等待投递"):
+            self.store.unbind(self.binding, protect_queue=True)
+        self.assertEqual([entry["id"] for entry in self.store.bindings()], [self.binding])
+        self.assertEqual(self.worker.execute("SELECT state FROM mail WHERE id=?", (message,)).fetchone(), ("queued",))
+
+    def test_workspace_replace_does_not_retire_unrelated_pair(self):
+        other = session("another")
+        second = self.store.bind(other,session("another-client"))
+        with self.assertRaisesRegex(ValueError, "占用"):
+            self.store.bind(other,self.desktop,replace_id=self.binding)
+        self.assertEqual([entry["id"] for entry in self.store.bindings()], [self.binding,second])
+
     def test_plain_send_uses_active_project_hook_and_follow_reserves_turn(self):
         turn = str(uuid4())
         self.worker.execute("CREATE TABLE inbox_tool_turns(binding_id,turn_id,seen_at)")

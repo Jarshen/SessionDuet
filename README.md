@@ -1,5 +1,11 @@
 # ccbridge
 
+在 Windows 上双击 [协作台.cmd](协作台.cmd)，为 Codex Desktop（Astra）选择 Claude Code（Opus）或 Antigravity（Neon）作为搭档，在一个窗口查阅消息、材料与历史配对。需要带 Tk 的 Python 3 和 Chrome 或 Edge。
+
+[协作台使用说明](协作台使用说明.md) · [Neon 安装与首次配对](Neon-Astra.md)
+
+## Opus × Astra
+
 在 Windows 上把一个 CloudCLI 的 Claude Code 聊天和一个 Codex Desktop 聊天配成一组。两端各自保留原生会话、历史和工具审批，可以互发任务和结果。界面和发信命令中把 Codex 一侧称为 Astra。
 
 ## 首次使用
@@ -8,8 +14,8 @@
 
 1. 在 **Codex Desktop** 和 **CloudCLI Desktop** 各完成一个测试回合。CloudCLI 的本地服务包须为 **1.37.9**，Claude 能正常回复即可。桥复用它的 Electron、Claude Agent SDK 和数据库驱动。Codex 需要支持 `queue --thread … --message …` 的 CLI，桥优先查找 Desktop 安装的版本，也支持 PATH 中的版本。已验证的 CLI 为 `0.171.0-alpha.13`。
 2. 准备 **Python 3（含 Tk，已测 3.14）**。将本仓库克隆或解压到一个可写的固定目录。ccbridge 的 Python 端使用标准库。TaskQuay、隧道、单独的 Node 服务均可省去。
-3. 等 CloudCLI 当前任务结束，正常退出它的普通本地服务。双击 **双会话工作台.cmd**，等首页显示服务就绪。如果已有服务占用端口，检查 CloudCLI 的 *Keep Local Server Running After Quit* 设置，再重新打开工作台。
-4. 在 **会话配对** 中选择两个测试聊天，确认并保存。新配对会向两端各发送一次分工和发信说明。桥优先读取接收方项目目录中的同名文件，缺省时读取工作台根目录的版本。**我的配对** 可重新打开原聊天，也可以保存多组独立配对。[Claude 分工](配对分工-Claude.md) · [Astra 分工](配对分工-Astra.md)
+3. 等 CloudCLI 当前任务结束，正常退出它的普通本地服务。双击 **协作台.cmd**。如果已有服务占用端口，检查 CloudCLI 的 *Keep Local Server Running After Quit* 设置。
+4. 在 **新建配对** 选择 Opus × Astra，选两个测试聊天，核对并连接。可[跨目录配对](协作台使用说明.md#跨目录配对)。若提示离线，点 **连接服务**。新配对会向两端各发送一次分工和发信说明，附带[协作规则](daily/协作规则.md)。项目里的同名分工文件用于补充本项目的特殊要求。**我的配对** 可重新打开原聊天，也可以保存多组独立配对。[Claude 分工](配对分工-Claude.md) · [Astra 分工](配对分工-Astra.md)
 5. 在 Claude 输入 **发给 Astra：请把 17 加 25，算完把总数发给 CC。** 在两个原聊天核对题目和回信，并在面板查看两个方向的记录。队列接收表示已经提交，收件端产生的结果可用来核对任务是否执行。
 
 关闭窗口后，后台仍可工作。等任务完成再双击 **关闭.cmd** 即可停止该副本启动的带桥服务。配对、信件和日志保存在 `daily/data/`。换绑遇到“结果待核对”时，先到原聊天核对，再填写处理说明。
@@ -18,7 +24,7 @@
 
 新配对自动选择投递方式。当前回合有监听时优先交给监听；有近期工具活动且项目已启用收件 hook 时，可在工具结束后领取；没有接收方时回落到原生队列。
 
-- **在工具结束时收件**：在「我的配对」选中目标，点击 Astra 下方的「设置项目收件」。首次按提示在 Codex CLI 的 `/hooks` 中审核工作台的两条命令，在 Desktop 新回合使用。解除该目录最后一组配对时，可以选择停用这两条命令。
+- **在工具结束时收件**：运行 `py -3 daily/launcher.py` 打开原生面板，在「我的配对」选中目标，点击 Astra 下方的「设置项目收件」。首次按提示在 Codex CLI 的 `/hooks` 中审核工作台的两条命令，在 Desktop 新回合使用。解除该目录最后一组配对时，可以选择停用这两条命令。
 - **发信后等对方回复**：在已配对的 Desktop 活动回合中运行 `py -3 daily/relay.py send --binding <配对号> --id <本封UUID> --text "请核对结果并回信" --follow`。同一事务登记发信和监听；命令按 JSON 行输出本回合领取的来信。在其他项目使用脚本的绝对路径。
 - **用 MCP 后台监听**：以 Desktop 用户身份在工作台根目录注册下面的收件工具。在能看到工具的回合中，用后台 Code Mode cell 调用 `watch`，收到编号后在同回合 `take`，然后继续监听。已有严格收件箱保留原策略；若要让某个旧配对使用自动投递，可运行 `py -3 daily/paired_inbox.py enable --auto --binding <配对号> --thread <Desktop线程UUID>`。
 
@@ -64,7 +70,7 @@ Opus 改判时说明哪条新观察推翻了原理由。出现分歧时，双方
 
 `relay.py receipt --id <编号>` 能从索证或返回信查到另一端的编号、关联评审和送达情况。改题或放弃时，执行 `handoff.py close-evidence --binding <配对号> --request-id <索证UUID> --reason <原因>`；撤回整项评审用 `close-review`，关联索证一并关闭。已进入原生队列的通知可能仍可见，过期返回会被拒绝。未知投递先核对原会话。未完证据会阻止换绑和单侧换新。
 
-**启用与回退。** 等现有工作结束，正常退出旧桥，从日常入口启动新版。新配对首次通知会带入分工；已有配对可以直接让两端分别读取自己的分工文件和本节，保留现有会话与历史。每端优先使用该端项目目录的同名分工文件，缺少时使用工作台根目录版本。项目有自定义内容时，合并要采用的段落。回退前完成或关闭未决索证、核对在途信件，正常停桥后用原版本启动并沿用原库；新增记录保存在库内，旧版没有索证操作入口。
+**启用与回退。** 等现有工作结束，正常退出旧桥，从日常入口启动新版。工作台提供共用规则和对应角色分工，项目同名文件补充特殊要求。详情见[修改分工](协作台使用说明.md#修改分工)。回退前完成或关闭未决索证、核对在途信件，正常停桥后用原版本启动并沿用原库。新增记录保存在库内，旧版没有索证操作入口。
 
 ## 单侧换新
 
@@ -79,6 +85,8 @@ Opus 改判时说明哪条新观察推翻了原理由。出现分歧时，双方
 在 Windows PowerShell 的仓库根目录运行以下命令。Python 测试包含 Tk 界面，桌面会短暂出现测试窗口。JS 测试使用 CloudCLI 的 Electron 以匹配原生 SQLite 驱动，并使用临时数据库和测试会话。
 
 ```powershell
+$env:PYTHONUTF8 = "1"
+$env:PYTHONPATH = (Resolve-Path daily).Path
 $cases = Get-ChildItem daily/test_*.py | ForEach-Object { "daily." + $_.BaseName }
 py -3 -B -X utf8 -m unittest @cases
 $env:ELECTRON_RUN_AS_NODE = '1'

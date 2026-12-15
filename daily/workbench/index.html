@@ -1,0 +1,35 @@
+<!doctype html>
+<html lang="zh-CN"><head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>CCBridge · 协作台</title><link rel="icon" href="/logo.svg"><link rel="stylesheet" href="/style.css">
+<script defer src="/app.js"></script></head>
+<body>
+<aside>
+<div class="brand"><img alt="" src="/logo.svg">CCBridge</div>
+<div class="section">我的配对</div>
+<div class="sideScroll"><nav id="pairs"></nav><button id="new" class="new">新建配对</button></div>
+<div class="foot"><button id="health"><i></i><span>连接中</span></button><button id="settings" class="icon" aria-label="工作台设置" title="工作台设置"></button></div>
+</aside>
+<main>
+<div id="welcome" hidden></div>
+<header hidden>
+<div class="heading"><button class="icon" id="drawer" aria-label="我的配对"></button><h1></h1><button id="folder" class="icon" aria-label="打开项目文件夹"></button><button class="icon circle" id="more" aria-label="管理配对" title="管理配对"></button></div>
+<div id="launch"></div>
+<div id="context">
+<select id="group" aria-label="选择配对记录"></select><button id="previous">上一组</button>
+<span id="latest"></span><button id="order">工单</button><button id="materials">材料目录</button>
+</div>
+<div class="bar"><button id="stream" class="tab">协作记录</button><button id="files" class="tab">文件</button>
+<div class="search"><input id="find" type="search" placeholder="搜索消息" aria-label="搜索消息" autocomplete="off"></div>
+<button class="icon filter" id="starred" aria-label="只看收藏" title="只看收藏"></button>
+<button class="icon filter" id="filter" aria-label="筛选消息" title="筛选消息"></button></div>
+<div id="alerts"></div>
+</header>
+<div id="feed" tabindex="0"></div>
+<button id="unseen" hidden>查看新消息 ↑</button>
+</main>
+<div id="overlay" hidden></div>
+<div id="menu" hidden></div>
+<dialog id="modal" aria-labelledby="dialogtitle"><div class="modalTop"><h2 id="dialogtitle"></h2><button class="icon" id="cross" aria-label="关闭"></button></div><div id="dialogbody"></div><div id="actions"></div></dialog>
+<div id="toast" role="status" hidden></div>
+</body></html>

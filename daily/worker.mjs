@@ -29,12 +29,17 @@ const briefRoot = fileURLToPath(new URL('../',import.meta.url));
 function readPairingBrief(binding,recipient) {
   const file=recipient==='cc' ? '配对分工-Claude.md' : '配对分工-Astra.md';
   const project=binding[recipient+'_cwd'];
+  const role=readFileSync(path.join(briefRoot,file),'utf8').trim();
+  const shared=readFileSync(new URL('./协作规则.md',import.meta.url),'utf8').trim();
+  if(!role || !shared) throw Error('工作台分工文件为空');
+  let local='';
   try {
-    return readFileSync(path.join(project,file),'utf8').trim();
+    if(!samePath(project,briefRoot)) local=readFileSync(path.join(project,file),'utf8').trim();
   } catch(error) {
     if(error.code!=='ENOENT') throw error;
-    return readFileSync(path.join(briefRoot,file),'utf8').trim();
   }
+  const text=[role,shared,local && local!==role ? '【项目补充要求】\n'+local : ''].filter(Boolean).join('\n\n');
+  return {text,digest:createHash('sha256').update(text).digest('hex')};
 }
 
 const uuid = /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i;
@@ -251,6 +256,18 @@ export function installWorker({db, desktopDb, sessions, provider, runtime, runRe
     AND reply_mode='deferred'`);
   const setIntro = db.prepare('UPDATE receiver SET introduction=? WHERE binding_id=? AND introduction=?');
   const getNotice=db.prepare('SELECT state FROM pairing_notices WHERE binding_id=? AND recipient=?');
+  db.exec(`CREATE TABLE IF NOT EXISTS role_versions(
+    binding_id INTEGER NOT NULL REFERENCES bindings(id), recipient TEXT NOT NULL,
+    digest TEXT NOT NULL, PRIMARY KEY(binding_id,recipient))`);
+  const roleVersion=db.prepare('SELECT digest FROM role_versions WHERE binding_id=? AND recipient=?');
+  const saveRole=db.prepare('INSERT OR REPLACE INTO role_versions VALUES(?,?,?)');
+  function roleUpdate(binding,recipient) {
+    if(getNotice.get(binding.id,recipient)?.state!=='sent') return null;
+    const brief=readPairingBrief(binding,recipient);
+    if(roleVersion.get(binding.id,recipient)?.digest===brief.digest) return null;
+    return {text:'\n\n【当前协作分工，以此版为准】\n'+brief.text,
+      remember:()=>saveRole.run(binding.id,recipient,brief.digest)};
+  }
   const claimNotice=db.prepare(`UPDATE pairing_notices SET state='sending' WHERE binding_id=? AND recipient=?
     AND state='queued' AND EXISTS(SELECT 1 FROM bindings WHERE id=binding_id AND active=1)`);
   const finishNotice=db.prepare(`UPDATE pairing_notices SET state=?,detail=? WHERE binding_id=? AND recipient=? AND state='sending'`);
@@ -511,7 +528,7 @@ export function installWorker({db, desktopDb, sessions, provider, runtime, runRe
     const observe=observeTurn();
     const route=senderRoute(binding.id);
     const needsBrief=!briefed.get({binding:binding.id});
-    let direct, prompt=command, deliveryError, completed=false, batch;
+    let direct, prompt=command, deliveryError, completed=false, batch, update;
     const send = writer.send;
     function report(error,modelOutput='') {
       send.call(writer,{kind:'error',provider:'claude',sessionId:opts.sessionId,
@@ -520,11 +537,14 @@ export function installWorker({db, desktopDb, sessions, provider, runtime, runRe
     try {
       const packet=addressed(command);
       direct=packet ? [packet] : outbound(command);
+      if(typeof command==='string' && command.trim() && !command.trimStart().startsWith('/'))
+        update=roleUpdate(binding,'cc');
       if(direct.length) {
         const ids=enqueue(binding,direct,route);
         prompt=command+'\n\n【本机配对桥状态】'+ids.join('、')+' 已在本机登记。请简短告知用户，入队不代表对方已读。';
       }
       if(needsBrief) prompt+='\n\n'+ccBrief;
+      if(update) prompt+=update.text;
       if(!direct.length && typeof command==='string' && command.trim() && !command.trimStart().startsWith('/')) {
         batch=progress.snapshot(binding);
         if(batch) prompt+='\n\n'+batch.text;
@@ -556,6 +576,7 @@ export function installWorker({db, desktopDb, sessions, provider, runtime, runRe
     try {
       const result=await previous(prompt,opts,writer,sendingContext({...context,createQuery:context.createQuery ?? query},binding,scope,writer));
       if(needsBrief && completed) recordBrief.run(binding.id);
+      if(completed) update?.remember();
       if(deliveryError) throw deliveryError;
       if(completed) progress.complete(binding,batch);
       return result;
@@ -615,6 +636,7 @@ export function installWorker({db, desktopDb, sessions, provider, runtime, runRe
       if (!validCC(binding) || !validDesktop(binding)) throw Error('已绑定会话归档、项目路径改变或原生 ID 不匹配');
       const notification=initial && mail.reply_mode==='none';
       const envelope=notification ? null : wireEnvelope(binding,mail,initial,toDesktop);
+      const update=roleUpdate(binding,toDesktop?'desktop':'cc');
       if(toDesktop) {
         // Keep the native-queue correlation ID for recovery and delivery audits.
         let prompt='Claude〔'+mail.id+'〕\n'+mail.body;
@@ -626,12 +648,14 @@ export function installWorker({db, desktopDb, sessions, provider, runtime, runRe
           else action='请在本聊天回答，并执行 '+replyCommand;
           prompt='Claude 来信\n'+envelope+'\n'+action;
         }
+        if(update) prompt+=update.text;
         invoked=true;
         const turnId=!auto && initial && mail.reply_mode==='none' && steer ? await steer(binding,mail,prompt,
           cwd=>samePath(cwd,binding.desktop_cwd) && !!stillClaimed.get(mail.id,claimed) &&
             nativeBacklog(binding.desktop)===false) : null;
         if (turnId) {
           set.run('notified','Desktop 原生引导已接收；turn ID '+turnId,mail.id,claimed);
+          update?.remember();
           return;
         }
         if (steer && !stillClaimed.get(mail.id,claimed)) return;
@@ -640,6 +664,7 @@ export function installWorker({db, desktopDb, sessions, provider, runtime, runRe
         if(initial && mail.reply_mode==='deferred') state='awaiting_reply';
         if(initial && mail.reply_mode==='none') state='notified';
         set.run(state,'Desktop 原生队列已接收，未确认已读。'+(ack ?? ''),mail.id,claimed);
+        update?.remember();
       } else {
         let content;
         if(!initial) content='这是配对 Desktop 的正式回信，无需另发信件。';
@@ -665,6 +690,7 @@ export function installWorker({db, desktopDb, sessions, provider, runtime, runRe
         if(!notification) content+='\n'+envelope;
         const needsBrief=!briefed.get({binding:binding.id});
         if(needsBrief) content+='\n\n'+ccBrief;
+        if(update) content+=update.text;
         const reviewId=review ? mail.id : evidence?.review_id;
         const scope=reviewId ? {route,reviewId,reviewPrompt:content,toolOnly:true} : notification && !evidence ? {route,related:mail.id} : {toolOnly:true};
         scope.evidenceId=evidence?.request_id;
@@ -675,6 +701,7 @@ export function installWorker({db, desktopDb, sessions, provider, runtime, runRe
         if(!r.started) {set.run('failed',r.error || 'CC 回合未启动',mail.id,claimed);return;}
         if(r.error || !r.complete) throw Error(r.error || 'CC 回合完成情况未确认');
         if(needsBrief) recordBrief.run(binding.id);
+        update?.remember();
         if(!initial) set.run('returned','CC 回合已完成',mail.id,claimed);
         else if(mail.reply_mode==='none') {
           const ids=db.transaction(() => {
@@ -803,7 +830,8 @@ export function installWorker({db, desktopDb, sessions, provider, runtime, runRe
       }
     }
     const notes=handoff ? '\n交接用法见 '+fileURLToPath(new URL('./换新说明.md',import.meta.url))+'（配对 #'+binding.id+'）。' : '';
-    const brief=readPairingBrief(binding,recipient)+notes+(handoff?.notice(binding.id) || '');
+    const role=readPairingBrief(binding,recipient);
+    const brief=role.text+notes+(handoff?.notice(binding.id) || '');
     if(!claimNotice.run(binding.id,recipient).changes) return;
     try {
       if(recipient==='cc') {
@@ -816,6 +844,7 @@ export function installWorker({db, desktopDb, sessions, provider, runtime, runRe
         if(!result.started || result.error || !result.complete) throw Error(result.error || 'Claude 回合完成情况未确认');
         const ids=db.transaction(()=>{
           if(!finishNotice.run('sent',null,binding.id,recipient).changes) return;
+          saveRole.run(binding.id,recipient,role.digest);
           return registerFinal(binding,result,route);
         }).immediate();
         result.registered(ids);
@@ -826,6 +855,7 @@ export function installWorker({db, desktopDb, sessions, provider, runtime, runRe
         if(listen) db.prepare('UPDATE auto_inboxes SET hint_pending=0 WHERE binding_id=?').run(binding.id);
       }
       finishNotice.run('sent',null,binding.id,recipient);
+      saveRole.run(binding.id,recipient,role.digest);
       setIntro.run('sent',binding.id,'queued');
     } catch(error) {
       finishNotice.run('unknown',String(error.message).slice(0,1500),binding.id,recipient);

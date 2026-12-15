@@ -1,5 +1,9 @@
 @echo off
 setlocal
+if not "%~1"=="" goto service
+start "" pythonw.exe -B -X utf8 "%~dp0daily\workspace.py"
+exit /b %errorlevel%
+:service
 where py.exe >nul 2>&1
 if errorlevel 1 goto use_python
 py.exe -3 "%~dp0daily\launcher.py" %*

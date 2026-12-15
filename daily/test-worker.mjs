@@ -911,11 +911,35 @@ test('each welcome reads the current role file in its recipient project when rea
   const ccFile=path.join(pair.cwd,'配对分工-Claude.md');
   fs.writeFileSync(ccFile,'旧草稿');
   h.processing.add(pair.cc);await h.tick();
-  assert.ok(h.queued[0].prompt.startsWith('本项目技术职责\n\n'));
+  assert.match(h.queued[0].prompt,/^# 你的角色是 Astra[\s\S]*原速短片[\s\S]*本项目技术职责/);
+  assert.ok(!h.queued[0].prompt.includes('另一个工作目录'));
   fs.writeFileSync(ccFile,'刚修改的体验职责');
   h.processing.clear();await h.tick();await h.tick();
   assert.equal(h.queued.length,1);assert.equal(h.requests.length,1);
-  assert.ok(h.requests[0].content.startsWith('刚修改的体验职责\n\n'));
+  assert.match(h.requests[0].content,/^# 你的角色是 Claude Opus[\s\S]*原速短片[\s\S]*刚修改的体验职责/);
+  assert.ok(!h.requests[0].content.includes('旧草稿'));
+  fs.writeFileSync(ccFile,'项目调整后的要求');
+  await h.tick();
+  assert.equal(h.requests.length,1);
+  await h.turn(pair,'当前任务');
+  assert.match(h.calls.at(-1).command,/项目调整后的要求/);
+  await h.turn(pair,'下一项');
+  assert.equal(h.calls.at(-1).command,'下一项');
+  fs.writeFileSync(path.join(desktop_cwd,'配对分工-Astra.md'),'最新技术要求');
+  await h.turn(pair,'发给 Astra：任务 A');
+  await h.tick();
+  assert.match(h.queued.at(-1).prompt,/任务 A[\s\S]*最新技术要求/);
+  await h.turn(pair,'发给 Astra：任务 B');
+  await h.tick();
+  assert.ok(h.queued.at(-1).prompt.endsWith('任务 B'));
+  const restarted=f.boot();
+  f.store('desktop_send',pair.desktop,'测试重启',randomUUID(),'none');
+  await restarted.tick();
+  assert.equal(restarted.requests[0].content,'Astra：测试重启');
+  fs.writeFileSync(ccFile,'来信时更新');
+  f.store('desktop_send',pair.desktop,'测试收信',randomUUID(),'none');
+  await restarted.tick();
+  assert.match(restarted.requests[1].content,/测试收信[\s\S]*来信时更新/);
 });
 
 test('explicit ASTRA at the end of a welcome reply is registered once, including across restart',async t=>{

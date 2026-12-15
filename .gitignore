@@ -6,6 +6,10 @@ __pycache__/
 *.log
 .env
 .env.*
+/daily/neon-preset/*
+!/daily/neon-preset/Astra.md
+!/daily/neon-preset/GEMINI.md
+/daily/check-*-live.mjs
 *.jsonl
 *.db-journal
 *.db-wal

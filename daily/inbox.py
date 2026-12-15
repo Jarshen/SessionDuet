@@ -178,6 +178,15 @@ def run(args):
         event = hook_event(names)
         if event is None:
             return {}
+        if args.command == "tool-hook" and not args.store and not os.environ.get("DAILY_BRIDGE_STORE"):
+            # An isolated Opus store must never reach the live Neon routes.
+            try:
+                import neon
+                result = neon.astra_inbox(event[0], event=event[1:])
+                if result:
+                    return result
+            except (ImportError, KeyError, TypeError, ValueError, OSError, sqlite3.Error):
+                pass
     else:
         thread = _uuid(os.environ.get("CODEX_THREAD_ID"), "CODEX_THREAD_ID")
         if not 0 < args.binding < 2**63:
