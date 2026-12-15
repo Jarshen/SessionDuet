@@ -25,7 +25,7 @@ def startup():
 class Panel:
     def __init__(self, root, folder):
         self.root = root
-        root.title("CCBridge   /   Neon × Astra")
+        root.title("SessionDuet   /   Neon × Astra")
         root.geometry("930x630")
         root.minsize(760, 520)
         root.option_add("*Font", ("Microsoft YaHei UI", 10))

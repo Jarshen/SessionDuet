@@ -8,7 +8,7 @@ import neon
 
 TOOL = {
     "name": "send_to_astra",
-    "description": "给本项目已配对的 Astra 发一封短消息。conversation_id 使用当前 Neon 的 CCBridge 编号。只登记，不等待回复。",
+    "description": "给本项目已配对的 Astra 发一封短消息。conversation_id 使用当前 Neon 的 SessionDuet 编号。只登记，不等待回复。",
     "inputSchema": {
         "type": "object",
         "properties": {

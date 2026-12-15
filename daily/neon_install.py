@@ -1,4 +1,4 @@
-"""Install the CCBridge component through the official per-user sidecar settings."""
+"""Install the SessionDuet component through the official per-user sidecar settings."""
 import json
 from pathlib import Path
 import sys
@@ -28,7 +28,7 @@ def install(config, enable):
     def definition(data):
         if data and str(entry) not in data.get("args", []):
             raise ValueError("已有同名扩展，保留原配置")
-        data.update(display_name="CCBridge · Neon ↔ Astra",
+        data.update(display_name="SessionDuet · Neon ↔ Astra",
                     description="仅投递已配对的本机消息，保留原生会话。",
                     command=sys.executable, args=["-B", "-X", "utf8", str(entry)],
                     restart_policy="on-failure")

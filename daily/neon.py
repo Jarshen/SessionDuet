@@ -1,4 +1,4 @@
-"""CCBridge Neon preset. One isolated spool per project, no Claude DB writes."""
+"""SessionDuet Neon preset. One isolated spool per project, no Claude DB writes."""
 import argparse
 from contextlib import closing
 import hashlib
@@ -115,7 +115,7 @@ def register(folder, event):
         active = pair and pair["active"] and Path(pair["folder"]) == folder
         status = ("已与专用 Astra 会话配对。" if active else
                   "已登记，尚未启用。请等工作台完成配对或收到第一封来信。")
-        note = (f"CCBridge 本端会话编号 {cid}。{status}无需自行读桥配置或检查数据库。"
+        note = (f"SessionDuet 本端会话编号 {cid}。{status}无需自行读桥配置或检查数据库。"
                 "优先用本项目 ccbridge 的 send_to_astra 工具发信，conversation_id 填本端编号。"
                 "工具不可用时可在项目根运行 "
                 f'python -B -X utf8 "{HERE / "neon.py"}" send --neon {cid} --text "正文"。'
@@ -314,7 +314,7 @@ def envelope(row):
     sender = row["sender"]
     if sender not in ("astra", "neon") or uid(row["id"]) != row["id"] or len(row["body"]) > 2500:
         raise ValueError("消息记录异常")
-    return (f"【CCBridge · {sender.title()} 来信 {row['id']}】沿用现有工单权限。"
+    return (f"【SessionDuet · {sender.title()} 来信 {row['id']}】沿用现有工单权限。"
             "需要回信时按配对说明发出，普通答复留在本端。\n" + row["body"])
 
 
@@ -322,7 +322,7 @@ def astra_prompt(db, pair, row):
     prompt = envelope(row)
     rules, version = role_update(db, Path(pair["folder"]), "Astra.md", pair["astra"], pair["neon"])
     if rules:
-        prompt = "【CCBridge · 当前协作分工】\n" + rules + "\n\n" + prompt
+        prompt = "【SessionDuet · 当前协作分工】\n" + rules + "\n\n" + prompt
     return prompt, version
 
 

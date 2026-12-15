@@ -1,4 +1,4 @@
-"""CCBridge desktop. One same-origin window, two independent delivery backends."""
+"""SessionDuet desktop. One same-origin window, two independent delivery backends."""
 from contextlib import closing
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
@@ -659,4 +659,4 @@ if __name__=='__main__':
         (HOME/'data').mkdir(exist_ok=True)
         (HOME/'data'/'workbench-error.log').write_text(traceback.format_exc(),encoding='utf8')
         from tkinter import messagebox
-        messagebox.showerror('CCBridge','协作台启动失败，请检查 daily/data/workbench-error.log。')
+        messagebox.showerror('SessionDuet','协作台启动失败，请检查 daily/data/workbench-error.log。')

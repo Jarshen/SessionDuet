@@ -1,8 +1,10 @@
-# ccbridge
+# SessionDuet · 双会话协作台
 
 在 Windows 上双击 [协作台.cmd](协作台.cmd)，为 Codex Desktop（Astra）选择 Claude Code（Opus）或 Antigravity（Neon）作为搭档，在一个窗口查阅消息、材料与历史配对。需要带 Tk 的 Python 3 和 Chrome 或 Edge。
 
 [协作台使用说明](协作台使用说明.md) · [Neon 安装与首次配对](Neon-Astra.md)
+
+从 ccbridge 升级时，沿用原安装目录和启动入口。项目消息仍保存在 `.ccbridge`，MCP 配置名沿用 `ccbridge`，后台扩展沿用 `ccbridge-neon`。
 
 ## Opus × Astra
 
@@ -13,7 +15,7 @@
 要核对本机准备情况，从工作台根目录在 PowerShell 运行 `& '.\双会话工作台.cmd' --doctor`。它检查 Python/Tk、CloudCLI Desktop 及服务包、两端会话索引、面板校验和支持 queue 的 Codex CLI。附加 `--project "项目目录"` 可检查该目录的收件 hook 配置；信任状态以 Codex 的 `/hooks` 为准。自检同时显示独立 Claude CLI 能发现的交互终端数。
 
 1. 在 **Codex Desktop** 和 **CloudCLI Desktop** 各完成一个测试回合。CloudCLI 的本地服务包须为 **1.37.9**，Claude 能正常回复即可。桥复用它的 Electron、Claude Agent SDK 和数据库驱动。Codex 需要支持 `queue --thread … --message …` 的 CLI，桥优先查找 Desktop 安装的版本，也支持 PATH 中的版本。已验证的 CLI 为 `0.171.0-alpha.13`。
-2. 准备 **Python 3（含 Tk，已测 3.14）**。将本仓库克隆或解压到一个可写的固定目录。ccbridge 的 Python 端使用标准库。TaskQuay、隧道、单独的 Node 服务均可省去。
+2. 准备 **Python 3（含 Tk，已测 3.14）**。将本仓库克隆或解压到一个可写的固定目录。SessionDuet 的 Python 端使用标准库。TaskQuay、隧道、单独的 Node 服务均可省去。
 3. 等 CloudCLI 当前任务结束，正常退出它的普通本地服务。双击 **协作台.cmd**。如果已有服务占用端口，检查 CloudCLI 的 *Keep Local Server Running After Quit* 设置。
 4. 在 **新建配对** 选择 Opus × Astra，选两个测试聊天，核对并连接。可[跨目录配对](协作台使用说明.md#跨目录配对)。若提示离线，点 **连接服务**。新配对会向两端各发送一次分工和发信说明，附带[协作规则](daily/协作规则.md)。项目里的同名分工文件用于补充本项目的特殊要求。**我的配对** 可重新打开原聊天，也可以保存多组独立配对。[Claude 分工](配对分工-Claude.md) · [Astra 分工](配对分工-Astra.md)
 5. 在 Claude 输入 **发给 Astra：请把 17 加 25，算完把总数发给 CC。** 在两个原聊天核对题目和回信，并在面板查看两个方向的记录。队列接收表示已经提交，收件端产生的结果可用来核对任务是否执行。
