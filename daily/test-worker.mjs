@@ -5,7 +5,7 @@ import assert from 'node:assert/strict';
 import {execFileSync,spawn} from 'node:child_process';
 import {once} from 'node:events';
 import {createInterface} from 'node:readline';
-import {randomUUID} from 'node:crypto';
+import {createHash,randomUUID} from 'node:crypto';
 import fs from 'node:fs';
 import {createRequire} from 'node:module';
 import os from 'node:os';
@@ -911,12 +911,14 @@ test('each welcome reads the current role file in its recipient project when rea
   const ccFile=path.join(pair.cwd,'配对分工-Claude.md');
   fs.writeFileSync(ccFile,'旧草稿');
   h.processing.add(pair.cc);await h.tick();
-  assert.match(h.queued[0].prompt,/^# 你的角色是 Astra[\s\S]*原速短片[\s\S]*本项目技术职责/);
+  for(const text of ['本项目技术职责',...['协作规则.md','pairing-brief.md'].map(file=>fs.readFileSync(path.join(daily,file),'utf8').trim())])
+    assert.ok(h.queued[0].prompt.includes(text));
   assert.ok(!h.queued[0].prompt.includes('另一个工作目录'));
   fs.writeFileSync(ccFile,'刚修改的体验职责');
   h.processing.clear();await h.tick();await h.tick();
   assert.equal(h.queued.length,1);assert.equal(h.requests.length,1);
-  assert.match(h.requests[0].content,/^# 你的角色是 Claude Opus[\s\S]*原速短片[\s\S]*刚修改的体验职责/);
+  for(const text of ['刚修改的体验职责',...['协作规则.md','pairing-brief.md'].map(file=>fs.readFileSync(path.join(daily,file),'utf8').trim())])
+    assert.ok(h.requests[0].content.includes(text));
   assert.ok(!h.requests[0].content.includes('旧草稿'));
   fs.writeFileSync(ccFile,'项目调整后的要求');
   await h.tick();
@@ -929,6 +931,9 @@ test('each welcome reads the current role file in its recipient project when rea
   await h.turn(pair,'发给 Astra：任务 A');
   await h.tick();
   assert.match(h.queued.at(-1).prompt,/任务 A[\s\S]*最新技术要求/);
+  const original=h.queued.at(-1).prompt;
+  const digest=f.db.prepare("SELECT sha256 FROM delivery_payloads WHERE mail_id=?").get(envelope(original).id);
+  assert.equal(digest.sha256,createHash('sha256').update(original).digest('hex'));
   await h.turn(pair,'发给 Astra：任务 B');
   await h.tick();
   assert.ok(h.queued.at(-1).prompt.endsWith('任务 B'));
@@ -1274,4 +1279,19 @@ test('a bounded progress digest retains the lookup and focus retires excluded no
   const rows=progressCli(f,'show','--side','cc','--binding','1','--progress','--since','2','--through','8').progress;
   assert.equal(rows.length,7);assert.equal(rows.at(-1).body.length,805);
   assert.deepEqual(rows.map(r=>r.state),['referenced','referenced','included','included','included','included','referenced']);
+});
+
+test('pair brief follows only the selected endpoints and refreshes on clear',async t=>{
+  const f=fixture(t),h=f.boot({defaultUserId:()=>17}),a=f.session(true,false),b=f.session(true,false);
+  const file=path.join(path.dirname(f.storePath),'pair-context.json');
+  const set=value=>fs.writeFileSync(file,JSON.stringify({['opus:'+a.cc+':'+a.desktop]:value}));
+  set('only pair A');
+  await h.tick();await h.tick();
+  for(const p of [a,b]){
+    assert.equal(h.queued.find(m=>m.thread===p.desktop).prompt.includes('only pair A'),p===a);
+    assert.equal(h.requests.find(m=>m.sessionId===p.cc).content.includes('only pair A'),p===a);
+  }
+  set('');
+  await h.turn(a,'本轮');assert.match(h.calls.at(-1).command,/已清除/);
+  await h.turn(a,'再问');assert.equal(h.calls.at(-1).command,'再问');
 });

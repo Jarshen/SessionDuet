@@ -11,6 +11,7 @@ import sys
 import time
 from uuid import UUID, uuid4
 
+import pair_context
 from neon_install import update
 from zeroqueue import active as turn_active
 
@@ -61,7 +62,7 @@ def spool(folder, create=False, *, timeout=4):
     return db
 
 
-def role_text(folder, name):
+def role_text(folder, name, context=""):
     role = (ROLES / name).read_text("utf-8-sig").strip()
     shared = RULES.read_text("utf-8-sig").strip()
     if not role or not shared:
@@ -74,9 +75,9 @@ def role_text(folder, name):
         local = hint = ""
     contact = ""
     if name == "Astra.md":
-        contact = (f'配对项目为 {folder}。在该目录运行以下命令发信，当前线程须已配对。\n'
+        contact = (f'用当前已配对线程发信，跨目录保留 --folder。\n'
                    f'python -B -X utf8 "{HERE / "neon.py"}" --folder "{folder}" send --text "正文"')
-    text = "\n\n".join(filter(None, (role, shared, hint, contact)))
+    text = "\n\n".join(filter(None, (role, shared, context, hint, contact)))
     return text, hashlib.sha256((text + local).encode()).hexdigest()
 
 
@@ -84,7 +85,11 @@ def role_update(db, folder, name, session, partner):
     db.execute("""CREATE TABLE IF NOT EXISTS role_versions(
         role TEXT, session TEXT, partner TEXT, digest TEXT NOT NULL,
         PRIMARY KEY(role,session))""")
-    text, digest = role_text(folder, name)
+    context = ""
+    if partner:
+        left, right = (session, partner) if name == "GEMINI.md" else (partner, session)
+        context = pair_context.describe(pair_context.read(OPUS, f"neon:{left}:{right}"))
+    text, digest = role_text(folder, name, context)
     row = db.execute("SELECT partner,digest FROM role_versions WHERE role=? AND session=?",
                      (name, session)).fetchone()
     if row and tuple(row) == (partner, digest):
@@ -113,17 +118,16 @@ def register(folder, event):
     if event.get("hookEventName") == "PreInvocation" and (event.get("invocationNum") or 0) <= 1:
         pair = routes().get(cid)
         active = pair and pair["active"] and Path(pair["folder"]) == folder
-        status = ("已与专用 Astra 会话配对。" if active else
-                  "已登记，尚未启用。请等工作台完成配对或收到第一封来信。")
-        note = (f"SessionDuet 本端会话编号 {cid}。{status}无需自行读桥配置或检查数据库。"
-                "优先用本项目 ccbridge 的 send_to_astra 工具发信，conversation_id 填本端编号。"
-                "工具不可用时可在项目根运行 "
-                f'python -B -X utf8 "{HERE / "neon.py"}" send --neon {cid} --text "正文"。'
-                "来信沿用工单授权。只有完成配对后才可发信。")
-        if "neon" in model.lower():
+        if active:
+            note = (f"SessionDuet 已配对。用 send_to_astra，conversation_id={cid}。"
+                    "工具不可用时在项目根运行 "
+                    f'python -B -X utf8 "{HERE / "neon.py"}" send --neon {cid} --text "正文"。')
+        else:
+            note = f"SessionDuet 本端 {cid} 尚未启用配对，暂不发信。仅在本项目内写入，环境变更与集成需另行确认。"
+        if active and "neon" in model.lower():
             with closing(spool(folder)) as db, db:
                 db.execute("BEGIN IMMEDIATE")
-                rules, version = role_update(db, folder, "GEMINI.md", cid, pair["astra"] if active else "")
+                rules, version = role_update(db, folder, "GEMINI.md", cid, pair["astra"])
                 if rules:
                     note += "\n\n" + rules
                     remember_role(db, version)

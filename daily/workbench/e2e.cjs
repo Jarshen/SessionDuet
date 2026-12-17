@@ -1,7 +1,7 @@
 const path=require('path'),fs=require('fs'),assert=require('node:assert/strict');
 const pw=require(process.env.PLAYWRIGHT_PATH||path.join(process.env.USERPROFILE,'.cache/codex-runtimes/codex-primary-runtime/dependencies/node/node_modules/playwright'));
 const {spawn}=require('child_process');
-const evidence=path.resolve(__dirname,'../data/neon/协作台改版/材料与历史验收');
+const evidence=process.env.SESSIONDUET_EVIDENCE||path.resolve(__dirname,'../data/neon/协作台改版/收件与唤醒验收');
 fs.mkdirSync(evidence,{recursive:true});
 async function test(b,live){
  const proc=spawn('python.exe',['-B','-X','utf8',path.join(__dirname,'qa_host.py'),...(live?['--readonly']:[])],{windowsHide:true,stdio:['pipe','pipe','inherit']});
@@ -30,6 +30,14 @@ async function test(b,live){
    assert.equal(await el('#menu').getByText('Opus 工作台').count(),0);
    await page.keyboard.press('Escape');
    await shot('实际首页');
+   const incident=await page.evaluate(()=>data.projects.find(p=>p.kind==='neon'&&p.key!==key&&p.pair)?.key);
+   if(incident){
+    const original=await page.evaluate(()=>key);
+    await page.evaluate(id=>select(id),incident);
+    const tag=el('article .receipt.received');
+    if(await tag.count()){await tag.first().click();await shot('收件核对');await click('#cross')}
+    await page.evaluate(id=>select(id),original)
+   }
    console.log('live',await el('.pair').count(),await el('article').count(),'messages',await el('article .file').count(),'file chips');
    await click('#files');await shot('实际文件');
    await click('#stream');
@@ -58,9 +66,8 @@ async function test(b,live){
   assert.deepEqual(await ask('project-files'),['.agents','.ccbridge']);
   await button('新建 Astra 草稿');
   const draft=new URL((await ask('ops'))[0]);
-  assert.ok(draft.searchParams.get('prompt').includes(path.resolve(__dirname,'../协作规则.md')));
-  assert.ok(draft.searchParams.get('prompt').includes(path.resolve(__dirname,'../neon-preset/Astra.md')));
-  assert.ok(!draft.searchParams.get('prompt').includes('项目补充'));
+  assert.ok(!draft.searchParams.get('prompt').includes('.md'));
+  assert.ok(draft.searchParams.get('prompt').includes('首封来信'));
   assert.ok(draft.href.length<1800);
   console.log('PASS shared rules, no project MD, draft link length',draft.href.length);
   assert.equal(draft.protocol,'codex:');assert.equal(draft.pathname,'/new');assert(draft.searchParams.get('path').endsWith('示例 项目'));assert(draft.searchParams.get('prompt').includes('暂不发信'));
@@ -68,6 +75,14 @@ async function test(b,live){
   await el('#neonChoice').selectOption({index:1});await el('#astraChoice').selectOption({index:1});await button('下一步');await button('连接');
   await el('#launch button').first().waitFor();await click('#launch .neon');await click('#launch .astra');
   assert.deepEqual((await ask('ops')).slice(1),['neon','codex://threads/00000000-0000-0000-0000-00000000000a']);
+  const brief=async()=>{
+   await click('#more');await button('本组任务与分工');await el('#pairBrief').waitFor();
+   return el('#pairBrief').inputValue()
+  };
+  assert.equal(await brief(),'');
+  await el('#pairBrief').fill('Astra 主持，先独立看原件');await button('保存本组约定');
+  await el('#pairBrief').waitFor({state:'hidden'});
+  assert.equal(await brief(),'Astra 主持，先独立看原件');await shot('本组分工');await button('取消');
   console.log('PASS onboarding and correct open targets');
   await ask('messages');await reload();await el('article .expand').first().waitFor();await shot('异常提示');
   assert.equal(await page.evaluate(async()=>{
@@ -149,9 +164,16 @@ async function test(b,live){
   assert.equal(await el('article').count(),0);await click('#filter');await button('旧配对记录');assert.equal(await el('article').count(),50);
   await click('#stream');await ask('incoming');await page.getByText('新到消息',{exact:true}).waitFor();
   await ask('delivered');await reload();await page.reload();await page.getByText('新到消息',{exact:true}).waitFor();
+  await el('.receipt.stalled').waitFor();await shot('滞留提醒');
+  await click('#more');await button('关闭 Astra 自动唤醒');await el('#alerts').getByText(/已关闭/).waitFor();
+  await click('#more');await button('开启 Astra 自动唤醒');await page.waitForFunction(()=>data.autoWake);
+  await ask('consumed');await reload();await click('.receipt.received');
+  await el('#dialogbody').getByText(/test-turn/).waitFor();await click('#cross');
+  assert.equal(await el('.receipt.stalled').count(),0);
+  console.log('PASS native queue delay, wake switch, confirmed receipt and turn ID');
   const before=await page.evaluate(()=>data.selected.pair);
   await click('#more');await button('更换会话');await click('#dialogbody summary');
-  assert.match(await el('#dialogbody details').innerText(),/先不读取历史影像/);
+  assert.match(await el('#dialogbody details').innerText(),/暂不读历史材料.*不发信.*不执行任务/);
   await el('#neonChoice').selectOption({index:1});
   await button('刷新会话');await button('下一步');
   assert.match(await el('#dialogbody').innerText(),/只更换 Neon，保留当前 Astra/);
@@ -194,6 +216,7 @@ async function test(b,live){
   await page.waitForFunction(()=>document.querySelector('h1').textContent==='小窗试验');
   await page.evaluate(()=>localStorage.clear());await page.reload();await el('#launch .opus').waitFor();
   assert.equal(await el('header h1').innerText(),'小窗试验');
+  assert.equal(await brief(),'');await button('取消');
   console.log('PASS Opus pair creation, local nickname and reopen without browser storage');
   assert.equal(await page.evaluate(()=>document.body.innerText.includes('Opus 工作台')),false);
   await click('#settings');assert.equal(await el('#menu').getByText('Opus 工作台').count(),0);
@@ -247,4 +270,4 @@ async function testClose(browser){
  }finally{clearTimeout(timer);if(child.exitCode===null)child.kill()}
 }
 (async()=>{const b=await pw.chromium.launch({executablePath:process.env.CHROME_PATH||'C:/Program Files/Google/Chrome/Application/chrome.exe',headless:true,chromiumSandbox:true});
-try{await test(b,true);await test(b,false);await testClose(b);console.log('E2E OK')}finally{await b.close()}})().catch(err=>{console.error(err);process.exitCode=1})
+try{if(!process.argv.includes('--isolated'))await test(b,true);await test(b,false);await testClose(b);console.log('E2E OK')}finally{await b.close()}})().catch(err=>{console.error(err);process.exitCode=1})

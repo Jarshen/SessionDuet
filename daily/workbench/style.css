@@ -36,6 +36,7 @@ article .avatar{width:48px;height:48px}.content{flex:1;min-width:0}.meta{display
 dialog{border:none;color:inherit;width:min(510px,95vw);padding:22px 25px 23px;max-height:90dvh;border-radius:19px;box-shadow:0 18px 90px #18113233}dialog::backdrop{background:#1c142a38;backdrop-filter:blur(3px)}.modalTop,#actions{display:flex;align-items:center;justify-content:space-between;gap:10px}.modalTop{margin-bottom:12px}#actions{justify-content:flex-end;flex-wrap:wrap;margin-top:22px}#actions:empty{display:none}
 #dialogbody{overflow-wrap:anywhere;white-space:pre-line}#dialogbody p{margin:11px 0}#dialogbody label{display:block;font-size:14px;font-weight:600;margin:15px 0 5px}
 #dialogbody details{font-size:14px}#dialogbody summary{cursor:pointer;font-weight:500;color:#574ba4}
+#pairBrief{display:block;width:100%;resize:vertical;min-height:7em;border:1px solid #c9cbd7;border-radius:8px;padding:10px 12px;font:inherit;line-height:1.6;color:inherit;background:transparent}
 #dialogbody .astraSearch{margin-bottom:7px}
 #dialogbody .astraPath{font-size:13px;line-height:1.5;margin-top:6px;overflow-wrap:anywhere}
 #dialogbody .astraPath:empty,#dialogbody p:empty{display:none}
@@ -57,6 +58,9 @@ dialog{border:none;color:inherit;width:min(510px,95vw);padding:22px 25px 23px;ma
 #latest{padding:0 4px;white-space:nowrap}
 .material{border-bottom:1px solid var(--line);gap:0}.material .fileRow{flex:1;min-width:0;border:0}.material .fileRow div{min-width:0}
 .meta .icon+.icon{margin-left:0}.saved{color:#a56400;background:#fff6e4}.saved svg{fill:#ffd271}
+.meta:has(.receipt){flex-wrap:wrap;height:auto;row-gap:5px}.receipt{font-size:12px;white-space:nowrap}
+.receipt.received,.receipt.taken{background:#e7f7f3;color:#176956}.receipt.busy,.receipt.queued{background:#f2f0fc;color:#584882}
+.receipt:hover{box-shadow:inset 0 0 0 1px currentColor}
 .rootRow{padding:10px 0;border-bottom:1px solid var(--line);justify-content:space-between}
 .rootRow .btn{flex:none}.orderHeading{margin-top:22px}
 .criterion{margin:10px 12px 0 0;background:#f6f3fe;padding:4px 9px}

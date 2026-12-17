@@ -60,25 +60,36 @@ class Pair(unittest.TestCase):
         for name in ("Astra.md", "GEMINI.md"):
             text, _ = n.role_text(folder, name)
             self.assertIn(str(folder/name), text)
-            self.assertIn("原速短片", text)
+            self.assertIn(n.RULES.read_text("utf-8-sig").strip(), text)
             self.assertNotIn("custom scoped text", text)
             self.assertEqual((folder/name).read_bytes(), b"custom scoped text")
 
     def test_real_hook_uses_shared_rules_and_refreshes_on_change(self):
         import subprocess
+        import shutil
+        bridge = self.folder.parent / "isolated"
+        (bridge/"data/neon").mkdir(parents=True)
+        for name in ("neon.py","pair_context.py","neon_install.py","zeroqueue.py","协作规则.md"):
+            shutil.copy(n.HERE/name,bridge)
+        shutil.copytree(n.ROLES,bridge/"neon-preset")
+        registry=bridge/"data/neon/routes.json"
         event = self.event | {"transcriptPath": str(Path.home()/".gemini/antigravity/brain"/
                                                     self.neon/".system_generated/logs/transcript.jsonl")}
         hook = json.loads((self.folder/".agents/hooks.json").read_text("utf8"))
-        command = hook["ccbridge-neon"]["PreInvocation"][0]["command"]
+        command = hook["ccbridge-neon"]["PreInvocation"][0]["command"].replace(str(n.HERE/"neon.py"),str(bridge/"neon.py"))
         def call():
             result = subprocess.run(command, input=json.dumps(event), capture_output=True,
                                     text=True, timeout=6, check=True)
             return json.loads(result.stdout)["injectSteps"][0]["systemMessage"]["systemMessage"]
-        self.assertIn("原速短片", call())
-        self.assertNotIn("原速短片", call())
+        unpaired=call()
+        self.assertNotIn(n.RULES.read_text("utf-8-sig").strip(),unpaired)
+        self.assertNotIn("send_to_astra",unpaired)
+        registry.write_bytes(n.REGISTRY.read_bytes())
+        self.assertIn(n.RULES.read_text("utf-8-sig").strip(), call())
+        self.assertNotIn(n.RULES.read_text("utf-8-sig").strip(), call())
         (self.folder/"GEMINI.md").write_text("项目补充", "utf8")
         self.assertIn(str(self.folder/"GEMINI.md"), call())
-        self.assertNotIn("原速短片", call())
+        self.assertNotIn(n.RULES.read_text("utf-8-sig").strip(), call())
 
     def test_central_rule_changes_and_partner_switch(self):
         def call():
@@ -106,17 +117,17 @@ class Pair(unittest.TestCase):
                 prompt=run.call_args.args[0][-1]
                 self.assertTrue(prompt.endswith(row["body"]))
                 return prompt
-            self.assertIn("原速短片",submit(1))
+            self.assertIn(n.RULES.read_text("utf-8-sig").strip(),submit(1))
             first=submit()
-            self.assertIn("原速短片",first)
+            self.assertIn(n.RULES.read_text("utf-8-sig").strip(),first)
             self.assertIn(f'--folder "{self.folder}"',first)
             self.assertEqual(first.count("--folder "), 1)
-            self.assertNotIn("原速短片",submit())
+            self.assertNotIn(n.RULES.read_text("utf-8-sig").strip(),submit())
             (self.folder/"Astra.md").write_text("新增本地要求","utf8")
             self.assertIn(str(self.folder/"Astra.md"),submit())
-            self.assertNotIn("原速短片",submit())
-            self.assertIn("原速短片",submit(pair=self.pair | {"astra":fresh()}))
-            self.assertIn("原速短片",submit(pair=self.pair | {"neon":fresh()}))
+            self.assertNotIn(n.RULES.read_text("utf-8-sig").strip(),submit())
+            self.assertIn(n.RULES.read_text("utf-8-sig").strip(),submit(pair=self.pair | {"astra":fresh()}))
+            self.assertIn(n.RULES.read_text("utf-8-sig").strip(),submit(pair=self.pair | {"neon":fresh()}))
 
     def test_mcp_scope(self):
         from neon_mcp import request
@@ -260,6 +271,24 @@ class Pair(unittest.TestCase):
             self.assertNotEqual(second,original)
             self.assertEqual(len(snap(second)["projects"]),2)
             self.assertFalse(snap(second)["items"])
+            value="Astra 主持，只比较"
+            act("set-brief",original,self.pair,previous=None,text=value)
+            self.assertIsNone(act("get-brief",second,pair))
+            with self.assertRaises(ValueError):
+                act("set-brief",original,self.pair,previous=None,text="旧窗口")
+            with self.assertRaises(ValueError):
+                act("set-brief",second,pair,previous=None,text="长"*361)
+            self.assertIn(value,str(n.register(self.folder,self.event)))
+            self.assertNotIn(value,str(n.register(self.folder,self.event)))
+            row=dict(sender="neon",id=fresh(),body="正文")
+            prompt,v=n.astra_prompt(self.db,self.pair,row)
+            self.assertIn(value,prompt)
+            self.assertNotIn(value,n.astra_prompt(self.db,pair,row)[0])
+            with self.db:
+                n.remember_role(self.db,v)
+            self.assertNotIn(value,n.astra_prompt(self.db,self.pair,row)[0])
+            act("set-brief",original,self.pair,previous=value,text="")
+            self.assertIn("已清除",n.astra_prompt(self.db,self.pair,row)[0])
             for action in ("settle","file"):
                 with self.assertRaises(ValueError):
                     act(action,second,pair,id=first,file="note.md")
@@ -391,7 +420,7 @@ class Pair(unittest.TestCase):
         # Run a separate copy of both entry points, with no access to live routes.
         bridge = self.folder.parent / "本机 桥"
         (bridge/"data/neon").mkdir(parents=True)
-        for filename in ("inbox.py","storage.py","neon.py","neon_install.py","zeroqueue.py","协作规则.md"):
+        for filename in ("inbox.py","storage.py","pair_context.py","neon.py","neon_install.py","zeroqueue.py","协作规则.md"):
             shutil.copy(n.HERE/filename, bridge)
         shutil.copytree(n.ROLES, bridge/"neon-preset")
         pair = self.pair | {"astra_cwd":str(self.folder.parent)}
@@ -530,7 +559,7 @@ class Pair(unittest.TestCase):
                 pool.submit(dispatch).result()
                 results = [job.result() for job in jobs]
                 self.assertCountEqual([r["status"] for r in results],["taken","unavailable"])
-                self.assertEqual("原速短片" in str(results),i==0)
+                self.assertEqual(any(n.RULES.read_text("utf-8-sig").strip() in r.get("text","") for r in results),i==0)
 
     def test_concurrent(self):
         self.send()

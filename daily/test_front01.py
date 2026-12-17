@@ -166,6 +166,8 @@ class Front01Tests(unittest.TestCase):
 
     def test_project_receipt_setup_uses_selected_desktop_and_merges_once(self):
         self.start(home=True)
+        # The button exists before the asynchronous binding snapshot arrives.
+        self.wait(lambda: self.desktop['title'] in self.feedback(), 'paired Desktop not displayed')
         project = Path(self.desktop["cwd"])
         file = project / ".codex" / "hooks.json"
         file.parent.mkdir()

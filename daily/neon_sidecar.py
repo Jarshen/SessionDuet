@@ -36,6 +36,7 @@ def main():
             info["error"] = type(exc).__name__
     report(**info)
     last_report = time.monotonic()
+    last_check = 0
     while True:
         try:
             if exe and (STATE / "routes.json").is_file():
@@ -47,6 +48,15 @@ def main():
             info.pop("failure", None)
         except Exception as exc:
             info["failure"] = type(exc).__name__
+        if exe and time.monotonic()-last_check>=5:
+            last_check=time.monotonic()
+            try:
+                import neon_receipts
+                info["wake_errors"] = neon_receipts.poll()
+                info["wake_after_seconds"] = neon_receipts.WAIT
+            except Exception as exc:
+                # Receipt projection must never stop or retry delivery.
+                info["wake_errors"] = [type(exc).__name__]
         time.sleep(2)
         if time.monotonic() - last_report >= 15:
             report(**info)

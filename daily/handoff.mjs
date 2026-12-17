@@ -96,8 +96,16 @@ export function handoffs({db,desktopDb,sessions,runtime,runRegistry,externalBusy
     for (const m of queued) {
       const ack=history().prepare("SELECT item_json FROM thread_items WHERE thread_id=? AND item_type='userMessage' AND instr(item_json,?)>0").all(b.desktop,m.id);
       const expected='Claude〔'+m.id+'〕\n'+m.body;
-      if (!ack.some(({item_json})=>{const x=JSON.parse(item_json);return x.type==='userMessage' && x.content?.length===1 &&
-        x.content[0].type==='text' && [expected,expected+'\n',expected+'\r\n'].includes(x.content[0].text);}))
+      const digest=exists('delivery_payloads') &&
+        db.prepare('SELECT sha256 FROM delivery_payloads WHERE mail_id=?').get(m.id)?.sha256;
+      if (!ack.some(({item_json})=>{
+        const x=JSON.parse(item_json),part=x.content?.[0];
+        if(x.type!=='userMessage' || x.content?.length!==1 || part?.type!=='text' || typeof part.text!=='string') return false;
+        if(!digest) return [expected,expected+'\n',expected+'\r\n'].includes(part.text);
+        return part.text.startsWith(expected+'\n\n【当前协作分工，以此版为准】\n') &&
+          ['', '\n', '\r\n'].some(end=>part.text.endsWith(end) &&
+            createHash('sha256').update(part.text.slice(0,part.text.length-end.length)).digest('hex')===digest);
+      }))
         fail('原生队列回执缺少目标历史证据 '+m.id);
     }
   }

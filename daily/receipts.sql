@@ -15,3 +15,7 @@ CREATE TABLE IF NOT EXISTS send_feedback (
     created TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
 );
 CREATE INDEX IF NOT EXISTS pending_send_feedback ON send_feedback(binding_id,sender,state);
+CREATE TABLE IF NOT EXISTS delivery_payloads (
+    mail_id TEXT PRIMARY KEY REFERENCES mail(id),
+    sha256 TEXT NOT NULL
+);

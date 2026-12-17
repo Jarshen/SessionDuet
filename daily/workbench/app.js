@@ -198,7 +198,7 @@ async function connect(additional=false){
  const form=el('div'),status=el('p','muted','正在查找会话…');db.append(form,status);
  if(expected){
   const help=el('details'),intro=el('p','', '在 Antigravity 的同一项目里新建空白聊天，选择 Neon，发送下面这句。回来点「刷新会话」，只换上面的 Neon，保留原 Astra。');
-  const handoff='请只读本项目已有的补充要求和当前工单（如有），简述最新决定和待办。先不读取历史影像，不发信，等我确认配对。';
+  const handoff='请确认项目目录，等我确认配对和本轮任务。暂不读历史材料、不发信、不执行任务。';
   const copy=btn('复制开场白',async()=>{await navigator.clipboard.writeText(handoff);copy.textContent='已复制'});
   help.append(el('summary','','聊天上传太慢？只换 Neon'),intro,el('p','muted',handoff),copy);
   db.append(help)
@@ -263,6 +263,24 @@ async function pairInfo(){
  }
  actions.append(btn('完成',close))
 }
+async function editBrief(){
+ const p=data.selected,t=p.pair,target={key:p.key,expected:t};
+ const previous=await api('get-brief',target);
+ if(key!==target.key)return;
+ dialog('本组任务与分工');
+ const field=el('textarea'),label=el('label','','补充约定（可选，最多 360 字）');
+ label.htmlFor=field.id='pairBrief';field.rows=5;field.maxLength=360;
+ field.value=previous||'';
+ field.placeholder='例如，Astra 主导调查，搭档独立复核。只交判断，暂不制作。';
+ db.append(el('p','',names[p.kind]+' · '+t[p.kind].slice(-6)+' × Astra · '+t.astra.slice(-6)),label,field,
+  el('p','muted','仅向这两条会话提供上面的文字。请只填写获准共享的内容。可写工单位置，文件不会随之发送。'),
+  el('p','muted','随下次分工更新带入，不唤醒会话。换任一端不继承。清空并保存可撤下补充，已投递的内容仍保留。'));
+ actions.append(btn('取消',close),btn('保存本组约定',async()=>{
+  await api('set-brief',{...target,previous,text:field.value});
+  close();note(field.value.trim()?'已保存本组约定':'已清空本组约定')
+ },'btn primary'));
+ field.focus()
+}
 function renamePair(){
  const project=data.selected;
  dialog('给配对起个名字');
@@ -275,10 +293,15 @@ function renamePair(){
 }
 function more(){
  const p=data.selected,t=p.pair;
- const items=[['打开项目文件夹','folder',()=>api('folder')],t&&['会话详情','doc',pairInfo],['重命名','doc',renamePair]];
+ const items=[['打开项目文件夹','folder',()=>api('folder')],t&&['会话详情','doc',pairInfo],t&&['本组任务与分工','doc',editBrief],['重命名','doc',renamePair]];
  if(p.kind==='opus')items.push(['更换会话','swap',()=>opusPair(true)],
  ['解除配对','close',()=>confirmAction('解除配对？','双方将停止互发消息，历史记录保留在原库。','解除配对',()=>api('disconnect'),true),'danger']);
- else if(t)items.push(['在此目录新建配对','plus',()=>connect(true)],['更换会话','swap',connect],[t.active?'暂停投递':'恢复投递',t.active?'pause':'video',async()=>{await api('toggle');await refresh()}],
+ else if(t)items.push(['在此目录新建配对','plus',()=>connect(true)],['更换会话','swap',connect],
+ [data.autoWake?'关闭 Astra 自动唤醒':'开启 Astra 自动唤醒','astra',async()=>{
+  const enabled=!data.autoWake;
+  await api('auto-wake',{enabled});await refresh(true);
+  note(enabled?'队列滞留时可打开本组 Astra 窗口一次':'已关闭本组自动唤醒，正常投递不变')
+ }],[t.active?'暂停投递':'恢复投递',t.active?'pause':'video',async()=>{await api('toggle');await refresh()}],
  ['解除配对','close',()=>confirmAction('解除配对？','将停止这两条会话的协作，保留本地消息与原生聊天。已提交的消息仍可能送达。','解除配对',()=>api('disconnect'),true),'danger']);
  else items.push(['从列表移除','close',()=>confirmAction('移除这个项目？','仅从左侧列表移除，项目文件与历史记录都保留。','移除',()=>api('forget'),true),'danger']);
  pop($('#more'),items)
@@ -288,7 +311,7 @@ function settings(){
  ['协作规则','doc',async()=>{
   const shared=await api('rules');
   dialog('协作规则',true);
-  db.append(el('p','muted','Neon × Astra 和 Opus × Astra 共用这份规则。各自的分工单独保留，项目里的特殊要求优先。'),
+  db.append(el('p','muted','Neon × Astra 和 Opus × Astra 共用这份规则。各自的默认分工单独保留。可在配对菜单中设置「本组任务与分工」。'),
    el('pre','',shared.trim()),el('p','muted','修改工作台里的「协作规则.md」后，更新会随下一次正常交互带给搭档。'));
   actions.append(btn('打开规则所在文件夹',()=>api('rules-folder')),btn('完成',close,'btn primary'))
  }],
@@ -419,11 +442,25 @@ function unresolved(r,name,info,large=false){
  b.append(el('span','',(large?name:name.split('/').pop())+' · '+(info.paths.length?'同名待选':candidates.size?'查看同名材料':'未定位')));
  return b
 }
+const receipts={queued:'已入队',busy:'排队中 · Astra 忙',stalled:'队列滞留',unconfirmed:'收件未确认',received:'Astra 已收件',taken:'回合内已取件'};
+function receiptTime(t){return when(t,true)+':'+String(new Date(t*1000).getSeconds()).padStart(2,'0')}
+function receiptInfo(d){
+ const lines=[];
+ if(d.status==='received')lines.push('原信已进入 Astra 会话。收件时间 '+receiptTime(d.at)+'\n回合编号 '+d.turn);
+ else if(d.status==='taken')lines.push('Astra 已在当前回合通过工具取件。');
+ else if(d.status==='unconfirmed')lines.push('客户端曾接受入队，但当前无法从队列和会话记录核实收件。请核对原会话，勿直接重发。');
+ else lines.push('Desktop 入队时间 '+receiptTime(d.at)+'。'+(d.status==='busy'?'目标正在处理其他输入，等待当前回合结束。':'尚未在目标会话找到这封信。'));
+ if(d.duplicate)lines.push('队列仍有相同信件，请核对原会话。');
+ if(d.wake)lines.push(when(d.wake.at,true)+(d.wake.result==='failed'?' 自动打开失败，请手动打开 Astra。':' 已请求打开 Astra 一次。'));
+ if(['taken','received'].includes(d.status))lines.push('收件不代表任务已完成。');
+ return lines.join('\n')
+}
 function audit(r){
  dialog('投递详情');
- db.append(el('p','',names[r.sender]+'　'+when(r.created,true)),el('p','',states[r.state]||r.state),
-   el('p','muted',r.state==='sending'?'正在等待客户端返回。':r.note||''),el('p','muted','消息编号　'+r.id));
- if(r.state==='submitted')db.append(el('p','','客户端已接受。是否完成，请核对原会话或后续来信。'));
+ db.append(el('p','',names[r.sender]+'　'+receiptTime(r.created)),el('p','',r.delivery?receipts[r.delivery.status]:states[r.state]||r.state),
+   el('p','muted',r.state==='sending'?'正在等待客户端返回。':(r.delivery&&r.note==='Desktop 已入队'?'投递方式　Desktop 原生队列':r.note||'')),el('p','muted','消息编号　'+r.id));
+ if(r.delivery)db.append(el('p','',receiptInfo(r.delivery)));
+ else if(r.state==='submitted')db.append(el('p','','客户端已接受。是否完成，请核对原会话或后续来信。'));
  actions.append(btn('复制编号',async()=>{await navigator.clipboard.writeText(r.id);close();note('已复制编号')}),btn('关闭',close))
 }
 function settle(r){
@@ -446,6 +483,10 @@ function row(r,q){
  let a=el('article'),c=el('div','content'),meta=el('div','meta'),t=el('time','',when(r.created));
  t.title=when(r.created,true);meta.append(el('strong','',names[r.sender]),t);
  if(r.old)meta.append(el('span','tag old','旧配对'));
+ if(r.delivery){
+  const tag=btn(receipts[r.delivery.status],()=>audit(r),'tag receipt '+r.delivery.status);
+  tag.title=receiptInfo(r.delivery);meta.append(tag)
+ }
  if(problem(r)||['sending','queued','cancelled','closed','awaiting_reply'].includes(r.state))meta.append(el('span','tag',problem(r)?'待核对':states[r.state]));
  meta.append(starButton(r),mini('消息操作','more',anchor=>pop(anchor,[
  ['复制正文','copy',async()=>{await navigator.clipboard.writeText(r.body);note('已复制正文')}],
@@ -562,6 +603,13 @@ function alerts(){
   if(fn)line.append(btn(label,fn,''));box.append(line)
  }
  if(ns.length)add(ns.length+' 封消息待核对','查看',()=>{groupId='';contextBar();setTab('stream','issue')});
+ const delayed=data.items.filter(r=>!r.old&&r.delivery?.status==='stalled');
+ if(delayed.length&&p.pair?.active){
+  const wake=delayed[delayed.length-1].delivery.wake;
+  const why=wake?(wake.result==='failed'?'自动打开失败':'已请求打开一次，尚未收件'):
+   data.autoWake?'满足条件时会尝试打开会话一次':'本组自动唤醒已关闭';
+  add(delayed.length+' 封 Neon 来信仍在 Desktop 队列。'+why+'。','打开 Astra',()=>api('astra'))
+ }
  if(p.pair&&!p.pair.active)add('此配对已暂停','恢复投递',async()=>{await api('toggle');await refresh()});
  else if(data.conflict)add(data.conflict);
  else if(!data.online)add(p.kind==='opus'?'Opus 桥离线，可查看历史记录。':'Neon 桥离线，投递需要 Antigravity 保持运行。',p.kind==='opus'?'连接服务':'打开应用',p.kind==='opus'?()=>connectOpus(false):()=>api('open-app'))

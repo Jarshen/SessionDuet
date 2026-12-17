@@ -2,7 +2,7 @@
 
 在 Windows 上双击 [协作台.cmd](协作台.cmd)，为 Codex Desktop（Astra）选择 Claude Code（Opus）或 Antigravity（Neon）作为搭档，在一个窗口查阅消息、材料与历史配对。需要带 Tk 的 Python 3 和 Chrome 或 Edge。
 
-[协作台使用说明](协作台使用说明.md) · [Neon 安装与首次配对](Neon-Astra.md)
+[协作台使用说明](协作台使用说明.md) · [Neon 安装与首次配对](Neon-Astra.md) · [维护入口](维护入口.md)
 
 从 ccbridge 升级时，沿用原安装目录和启动入口。项目消息仍保存在 `.ccbridge`，MCP 配置名沿用 `ccbridge`，后台扩展沿用 `ccbridge-neon`。
 

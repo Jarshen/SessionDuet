@@ -8,8 +8,10 @@ import time
 from uuid import UUID, uuid4
 
 if __package__:
+    from .pair_context import opus_fields
     from .zeroqueue import active, connection, identity, serve
 else:
+    from pair_context import opus_fields
     from zeroqueue import active, connection, identity, serve
 
 
@@ -99,7 +101,7 @@ def receive(store, history_path, name, args, meta, cancelled=None, *, stream=Fal
                     # interrupted process leaves the letter available for manual review.
                     state, detail = ('unknown', '监听输出待核对；turn ID ') if stream else ('notified', '同回合收件；turn ID ')
                     db.execute('UPDATE mail SET state=?,detail=? WHERE id=?',(state,detail+turn,mail))
-                    return {'status':'taken','id':mail,'thread':thread,'turn':turn,'text':row[0]}
+                    return {'status':'taken','id':mail,'thread':thread,'turn':turn,'text':row[0],**opus_fields(db,binding)}
                 else:
                     raise ValueError('unknown operation')
             if time.monotonic()>=deadline:

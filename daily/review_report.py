@@ -11,9 +11,12 @@ import sys
 def excerpt(text):
     """Select verbatim passages. Prefer the reviewer's labelled conclusions."""
     lines = [line.strip() for line in text.splitlines() if line.strip()]
-    if len(lines)==1:
-        lines=re.split(r'(?<=[。！？])|(?<=[.!?])\s+',lines[0])
-        lines=[s for s in lines if s]
+    # A late correction can occur inside a long paragraph. Split prose before
+    # ranking, keep quotes verbatim, and never infer adoption from an excerpt.
+    lines=[part.strip() for line in lines for part in re.split(r'(?<=[。！？])|(?<=[.!?])\s+',line) if part.strip()]
+    decision=r'撤回|撤销|改判|收回|反转|更正|最终(?:结论|决定|建议)|授权|未获许可|withdraw|retract|revok|final decision|authori[sz]'
+    changes=[s for s in lines if re.search(decision,s,re.I)]
+    corrections=[s for s in changes if re.search(r'撤回|撤销|改判|收回|更正|withdraw|retract|revok',s,re.I)]
     selected = []
     for pattern in (r'推荐|不推荐|建议|结论|recommendation|conclusion',
                     r'主要依据|依据|理由|原因|evidence|reason',
@@ -24,7 +27,7 @@ def excerpt(text):
             hits=[i for i,s in enumerate(lines) if re.search(pattern,s,re.I)]
         if not hits:
             continue
-        i=hits[0]
+        i=hits[-1]
         line=lines[i]
         if re.fullmatch(pattern,line.strip('#* ：:'),re.I):
             for j in range(i+1,len(lines)):
@@ -39,9 +42,20 @@ def excerpt(text):
             selected.append(line)
     if not selected:
         selected = [lines[0]]
-    if lines[-1] not in selected and len(selected) < 3:
-        selected.append(lines[-1])
-    return '原文节选\n' + '\n'.join(s[:320]+('…' if len(s)>320 else '') for s in selected)
+    # Preserve the ending and explicit decisions even if three earlier headings
+    # are present. A keyword hit is a pointer to evidence, never a new verdict.
+    chosen = list(dict.fromkeys([*selected, *corrections[-1:], *changes[-2:], lines[-1]]))
+    chosen.sort(key=lambda quote: max(i for i,s in enumerate(lines) if quote.split('\n')[0]==s))
+    limit = min(320, 1120 // len(chosen))
+    def clip(s):
+        if len(s)<=limit:
+            return s
+        change=re.search(decision,s,re.I)
+        if change and change.start()>=limit//2:
+            start=max(0,min(change.start()-30,len(s)-limit+2))
+            return '…'+s[start:start+limit-2]+('…' if len(s)>start+limit-2 else '')
+        return s[:limit//2]+'…'+s[-(limit//2):]
+    return '原文节选（含末段，取舍前核对全文）\n' + '\n'.join(clip(s) for s in chosen)
 
 
 def letter(full, request, store, binding, materials=(), summary=None):

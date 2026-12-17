@@ -95,6 +95,17 @@ class StorageTests(unittest.TestCase):
         self.store.reconcile(mail, 'unknown', '核对完成')
         self.assertEqual(self.store.receipts(history, mail)[0]['receipt'], 'cancelled')
 
+    def test_follow_keeps_pair_brief_separate_from_body(self):
+        turn,history,mail=self.follow_fixture()
+        info=self.path.with_name('pair-context.json')
+        info.write_text(json.dumps({f"opus:{self.cc['id']}:{self.thread}":"only ours",
+                                    f"opus:other:{self.thread}":"secret"}),encoding="utf8")
+        meta={'threadId':self.thread,'x-codex-turn-metadata':{'turn_id':turn}}
+        result=paired_inbox.receive(self.path,history,'take',{'id':mail},meta)
+        self.assertEqual(result['text'],self.store.messages()[0]['body'])
+        self.assertIn('only ours',result['pair_context'])
+        self.assertNotIn('secret',result['pair_context'])
+
     def test_turn_ends_after_ready_before_take(self):
         turn, history, mail = self.follow_fixture()
         meta = {'threadId': self.thread, 'x-codex-turn-metadata': {'turn_id': turn}}
@@ -145,6 +156,34 @@ class StorageTests(unittest.TestCase):
         history.unlink()
         self.assertIn('correct',self.store.receipts(history,mail)[0]['receipt_evidence'])
         self.assertEqual(self.store.messages()[0]['state'],'notified')
+
+    def test_role_update_receipt_pins_the_actual_prompt(self):
+        import hashlib
+        mail=self.incoming("queued","none")
+        body=self.store.messages()[0]['body']
+        text=f'Claude〔{mail}〕\n'+body
+        sent=text+'\n\n【当前协作分工，以此版为准】\n测试角色'
+        self.worker.execute("UPDATE mail SET state='notified',detail='Desktop 原生队列已接收' WHERE id=?",(mail,))
+        self.worker.execute("INSERT INTO delivery_payloads VALUES(?,?)",(mail,hashlib.sha256(sent.encode()).hexdigest()))
+        history=self.path.with_name("native.sqlite")
+        with closing(sqlite3.connect(history,isolation_level=None)) as native:
+            native.execute('CREATE TABLE thread_items(thread_id,turn_id,item_type,item_json)')
+            for i,s in enumerate([text,sent+'x',sent.replace(body,'篡改'),sent+'\r\n']):
+                raw=json.dumps(dict(type='userMessage',content=[dict(type='text',text=s)]))
+                native.execute("INSERT INTO thread_items VALUES(?,?,'userMessage',?)",(self.thread,str(i),raw))
+                stage=self.store.receipts(history,mail)[0]['receipt']
+                self.assertEqual(stage,'delivered' if i==3 else 'native_queued')
+
+    def test_review_with_late_retraction(self):
+        from daily.review_report import letter
+        original='推荐：采用 A。\n依据：看得更清楚。\n风险：只试过正面。\n'+'记录。'*500
+        full=original+'最终撤回 A，输入不一致。没有替换授权。\n附件见记录。'
+        wire=letter(full,'request',self.path,1)
+        self.assertLessEqual(len(wire),2500)
+        self.assertIn('最终撤回 A',wire)
+        self.assertIn('没有替换授权',wire)
+        self.assertIn('review_report.py',wire)
+        self.assertIn('保留基线',letter(full,'request',self.path,1,summary='保留基线'))
 
     def test_explicit_cc_cli_submission_has_one_id_and_checks_binding(self):
         mid=str(uuid4())

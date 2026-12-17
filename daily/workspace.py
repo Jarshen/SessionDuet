@@ -16,6 +16,8 @@ import traceback
 import webbrowser
 
 import neon
+import neon_receipts
+import pair_context
 import materials
 from neon_install import update
 
@@ -216,6 +218,7 @@ class Workspace:
     def __init__(self):
         self.pending = set()
         self.version = None
+        self.tracking = False
         self.watch = []
 
     def revision(self,key):
@@ -226,8 +229,8 @@ class Workspace:
                 return (s.st_mtime_ns,s.st_size)
             except OSError:
                 return None
-        return (key,state(),opus_port(),int(time.time()//45),
-                *(stamp(p) for p in [PREFS,neon.REGISTRY,*self.watch]))
+        return (key,state(),opus_port(),int(time.time()//(5 if self.tracking else 45)),
+                *(stamp(p) for p in [PREFS,pair_context.file_for(neon.OPUS),neon.REGISTRY,neon_receipts.settings(),*self.watch]))
 
     def projects(self):
         pairs = neon.routes()
@@ -294,6 +297,10 @@ class Workspace:
     def details(self, project, resolve_files=True):
         result = self.records(project)
         pair, kind = project['pair'], project['kind']
+        if resolve_files and kind=='neon':
+            neon_receipts.annotate(result['items'])
+            if pair:
+                result['autoWake'] = neon_receipts.enabled(pair)
         prefs = read_json(PREFS).get('collections',{})
         groups = {}
         if pair:
@@ -451,6 +458,11 @@ class Workspace:
                     result.update(self.details(project))
                 except ERRORS as exc:
                     result.update(error='暂时无法读取此项目，请检查目录和消息库。'+str(exc))
+            tracking=any(not r.get('old') and r.get('delivery',{}).get('status') in
+                         ('queued','busy','stalled','unconfirmed') for r in result['items'])
+            if tracking!=self.tracking:
+                self.tracking=tracking
+                self.last_revision=self.revision(project['key'] if project else '')
             self.version=None if result.get('error') else secrets.token_hex(8)
             result['version']=self.version
             return result
@@ -468,6 +480,23 @@ class Workspace:
             return self.collection(project,act,data)
         if project.get('archived'):
             raise ValueError('已归档的配对仅供查阅')
+        if act in ('get-brief','set-brief') and pair:
+            key=group_id(project['kind'],pair)
+            if act=='get-brief':
+                return pair_context.read(neon.OPUS,key)
+            value=data['text']
+            if not isinstance(value,str) or len(value)>360 or any(ord(c)<32 and c!='\n' for c in value):
+                raise ValueError('请填写 360 字以内的纯文本')
+            def save_brief(values):
+                if values.get(key)!=data['previous']:
+                    raise ValueError('本组约定已变化，请重新打开核对')
+                if value.strip() or key in values:
+                    values[key]=value.strip()
+            update(pair_context.file_for(neon.OPUS),save_brief)
+            return
+        if act=='auto-wake' and project['kind']=='neon' and pair:
+            neon_receipts.set_enabled(pair,data['enabled'])
+            return
         if act=='label':
             label=data['label'].strip()
             if len(label)>48:
@@ -513,10 +542,7 @@ class Workspace:
             return sessions(folder,None if data.get('additional') else pair)
         if act=='astra-draft':
             path=local_folder(str(folder))
-            local=path/'Astra.md'
-            draft=(f'这是 Neon × Astra 协作项目。请先读工作台的 {neon.RULES} 和 {neon.ROLES / "Astra.md"}。'
-                   + (f'再读项目补充 {local}。' if local.is_file() and local.resolve()==local else '')
-                   + '确认工作目录后回复就绪，等待配对。暂不发信或执行任务。')
+            draft='这是 SessionDuet 配对准备。确认当前工作目录后回复就绪，暂不发信或执行任务。配对后的首封来信会附分工。'
             os.startfile('codex://threads/new?'+urlencode(dict(path=str(path),prompt=draft)))
             return
         if pair and act in ('bind','disconnect'):

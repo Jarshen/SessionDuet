@@ -228,7 +228,8 @@ def run(args):
                       history=("python -X utf8 '"+str(Path(__file__).resolve()).replace("'","''")
                                +"' --store '"+str(store).replace("'","''")+"' show --binding "
                                +f"{args.binding} --side {args.side} --history --through {rev}"),
-                      instruction="请回查关键原始样品或实际文件，说明交付、约束、局部认可、未决点、反证和下一步。接管成功后才执行移交任务。最后单列：接续核对 "+key)
+                      instruction="请核对关键原件与当前范围，说明已确认的结果、限制和未决工作。接管成功后才执行移交任务。"
+                                  +("最后单列：接续核对 "+key if args.side=="desktop" else ""))
         seq = db.execute("SELECT coalesce(max(seq),0) FROM mail WHERE binding_id=?", (args.binding,)).fetchone()[0]
         db.execute("""INSERT INTO continuity_tickets(id,binding_id,side,candidate,native,title,root,revision,
                       mail_seq,packet,state) VALUES(?,?,?,?,?,?,?,?,?,?,'prepared')""",

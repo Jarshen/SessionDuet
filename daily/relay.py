@@ -45,7 +45,7 @@ def main():
                              help=argparse.SUPPRESS)
         sub.add_argument("--id", required=True, help=help_text)
         if command=="send":
-            sub.add_argument("--summary",help="评审推荐、依据和保留意见；全文由 --text 或 --text-file 提供")
+            sub.add_argument("--summary",help="评审最终结论、改判、依据和限制，全文由 --text 或 --text-file 提供")
             sub.add_argument("--material", nargs=2, action="append", metavar=("说明", "来源"),
                              help="可重复添加材料。说明版本和可比条件，来源写母片、时码或实验位置")
             sub.add_argument("--interpretation-file", type=Path, help="另存解读的共享文件，信中只附路径")

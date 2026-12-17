@@ -1,11 +1,12 @@
 """Project transport evidence into sender-facing receipts without advancing the mail state."""
 from contextlib import closing
+import hashlib
 import json
 from pathlib import Path
 import sqlite3
 
 
-def matches(item_json, mail):
+def matches(item_json, mail, digest=None):
     try:
         item = json.loads(item_json)
         parts = item['content']
@@ -15,6 +16,11 @@ def matches(item_json, mail):
         if mail['reply_mode'] == 'none':
             expected = f"Claude〔{mail['id']}〕\n{mail['body']}"
             # Desktop may append a line ending when it imports a queued user message.
+            if digest:
+                if not text.startswith(expected+'\n\n【当前协作分工，以此版为准】\n'):
+                    return False
+                return any(hashlib.sha256(text.removesuffix(end).encode()).hexdigest()==digest
+                           for end in ('', '\n', '\r\n'))
             if text in (expected, expected+'\n', expected+'\r\n'):
                 return True
         header, _, rest = text.partition('\n')
@@ -53,13 +59,15 @@ def enrich(store, history_path, rows, only_id=None):
                    and m['state'] not in ('queued','failed','cancelled') and m['detail']!='配对收件箱待领取']
         discovered = []
         if missing and Path(history_path).is_file():
+            payloads = dict(db.execute('SELECT mail_id,sha256 FROM delivery_payloads')) if db.execute(
+                "SELECT 1 FROM sqlite_master WHERE type='table' AND name='delivery_payloads'").fetchone() else {}
             try:
                 with closing(sqlite3.connect(Path(history_path).resolve().as_uri()+'?mode=ro',uri=True,timeout=.25)) as native:
                     for m in missing:
                         candidates = native.execute("""SELECT turn_id,item_json FROM thread_items
                             WHERE thread_id=? AND item_type='userMessage' AND instr(item_json,?)>0""",
                             (m['desktop'],m['id']))
-                        turn = next((turn for turn,item in candidates if matches(item,m)), None)
+                        turn = next((turn for turn,item in candidates if matches(item,m,payloads.get(m["id"]))), None)
                         if turn:
                             saved[m['id']] = turn
                             discovered.append((m['id'],turn))

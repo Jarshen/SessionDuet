@@ -4,7 +4,7 @@ import test from 'node:test';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import {randomUUID} from 'node:crypto';
+import {createHash,randomUUID} from 'node:crypto';
 import {createRequire} from 'node:module';
 import {execFileSync} from 'node:child_process';
 import {fileURLToPath} from 'node:url';
@@ -190,4 +190,17 @@ for(const side of ['cc','desktop']) test('silent progress follows an explicit ta
   assert.equal(state.state,'committed',state.detail);
   const inherited=f.cli('show','--binding',String(state.successor),'--side','cc','--progress').progress;
   assert.deepEqual(inherited.map(n=>n.state),[side==='cc'?'included':'pending']);
+});
+
+for(const suffix of ['','\n','\r\n','wrong']) test('receipt binds the full role update for takeover '+JSON.stringify(suffix),async t=>{
+  const f=fixture(t),id=randomUUID();
+  f.db.prepare("INSERT INTO mail(id,binding_id,source,body,state,detail) VALUES(?,1,'cc','original','notified','Desktop 原生队列已接收')").run(id);
+  const text='Claude〔'+id+'〕\noriginal\n\n【当前协作分工，以此版为准】\nnew role';
+  f.db.prepare('INSERT INTO delivery_payloads VALUES(?,?)').run(id,createHash('sha256').update(text).digest('hex'));
+  f.db.exec('UPDATE continuity_tickets SET mail_seq=1');
+  f.idx.prepare("INSERT INTO thread_items VALUES(?,'turn','test','userMessage',?)").run(f.desktop,
+    JSON.stringify({type:'userMessage',content:[{type:'text',text:text+suffix}]}));
+  f.ready();const r=await f.attempt();
+  if(suffix==='wrong') assert.match(r.detail,/缺少目标历史/);
+  else assert.equal(r.state,'committed',r.detail);
 });

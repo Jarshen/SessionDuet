@@ -10,8 +10,10 @@ import sys
 import time
 
 if __package__:
+    from .pair_context import opus_fields
     from .storage import _uuid
 else:
+    from pair_context import opus_fields
     from storage import _uuid
 
 
@@ -168,7 +170,7 @@ def take(db, scope, receipt):
             return {"status": "unavailable"}
         db.execute("UPDATE mail SET state='notified',detail=? WHERE id=? AND state='queued'",
                    ("Desktop 工具结束后取件；turn ID " + row[1],mail))
-    return {"status":"taken","from":row[2],"text":row[0],"turn_id":row[1]}
+        return {"status":"taken","from":row[2],"text":row[0],"turn_id":row[1],**opus_fields(db,binding)}
 
 
 def run(args):

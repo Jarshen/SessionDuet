@@ -26,6 +26,7 @@ def run():
         other.mkdir()
         neon.STATE=tmp/'neon'
         neon.STATE.mkdir()
+        neon.DESKTOP=tmp
         neon.REGISTRY=neon.STATE/'routes.json'
         neon.APP=tmp/'app'
         neon.OPUS=tmp/'bridge.sqlite3'
@@ -94,7 +95,28 @@ def run():
                     return
                 if act=='delivered':
                     with closing(neon.spool(folder)) as db:
-                        neon.dispatch(db,next(iter(neon.routes().values())),lambda *_:('submitted','ok'))
+                        pair=next(iter(neon.routes().values()))
+                        row=neon.head(db,pair)
+                        neon.dispatch(db,pair,lambda *_:('submitted','Desktop 已入队'))
+                    stamp=(int(time.time())-65)*1000
+                    with closing(neon.spool(folder)) as db,db:
+                        db.execute("UPDATE mail SET created=? WHERE id=?",(stamp//1000,row['id']))
+                    payload=json.dumps(dict(UserInput=dict(content=[dict(type='text',text=neon.envelope(row))])))
+                    with closing(sqlite3.connect(tmp/'queue_1.sqlite')) as db,db:
+                        db.execute('CREATE TABLE queued_items(id,thread_id,created_at_ms,payload_json,queue_order)')
+                        db.execute('INSERT INTO queued_items VALUES (1,?,?,?,0)',(pair['astra'],stamp,payload))
+                    with closing(sqlite3.connect(tmp/'thread_history_1.sqlite')) as db,db:
+                        db.execute('CREATE TABLE thread_turns(thread_id,status,completed_at,rollout_ordinal)')
+                        db.execute('CREATE TABLE thread_items(thread_id,created_at_ms,turn_id,item_json,item_type,rollout_ordinal)')
+                    return
+                if act=='consumed':
+                    with closing(sqlite3.connect(tmp/'queue_1.sqlite')) as db,db:
+                        target,payload=db.execute('SELECT thread_id,payload_json FROM queued_items').fetchone()
+                        db.execute('DELETE FROM queued_items')
+                    data=json.loads(payload)['UserInput']
+                    with closing(sqlite3.connect(tmp/'thread_history_1.sqlite')) as db,db:
+                        db.execute("INSERT INTO thread_items VALUES(?,?,'test-turn',?,'userMessage',1)",
+                                   (target,int(time.time()*1000),json.dumps(dict(type='userMessage',**data))))
                     return
                 return super().handle(act,data)
         server=w.Server(Fixture())

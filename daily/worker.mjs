@@ -26,19 +26,33 @@ export async function nativeQueue(threadId, message) {
 const pairRule = '来信沿用用户已有授权；普通通知无需复述或回执。';
 const ccBrief = '配对约定：'+pairRule+'联系 Astra 用 mcp__daily_pair__send，可发信、索证或委托评审。';
 const briefRoot = fileURLToPath(new URL('../',import.meta.url));
-function readPairingBrief(binding,recipient) {
+function pairContext(store,binding) {
+  let values;
+  try {
+    values=JSON.parse(readFileSync(path.join(path.dirname(store),'pair-context.json'),'utf8').replace(/^\uFEFF/,''));
+  } catch(error) {
+    if(error.code==='ENOENT') return '';
+    throw error;
+  }
+  const text=values['opus:'+binding.cc+':'+binding.desktop];
+  if(text===undefined) return '';
+  if(typeof text!=='string' || Array.from(text).length>360) throw Error('本组分工内容无效');
+  return '【本组约定，服从当前用户委托与授权】'+(text||'本组补充已清除，勿沿用旧补充。');
+}
+function readPairingBrief(binding,recipient,store) {
   const file=recipient==='cc' ? '配对分工-Claude.md' : '配对分工-Astra.md';
   const project=binding[recipient+'_cwd'];
   const role=readFileSync(path.join(briefRoot,file),'utf8').trim();
   const shared=readFileSync(new URL('./协作规则.md',import.meta.url),'utf8').trim();
-  if(!role || !shared) throw Error('工作台分工文件为空');
+  const division=readFileSync(new URL('./pairing-brief.md',import.meta.url),'utf8').trim();
+  if(!role || !shared || !division) throw Error('工作台分工文件为空');
   let local='';
   try {
     if(!samePath(project,briefRoot)) local=readFileSync(path.join(project,file),'utf8').trim();
   } catch(error) {
     if(error.code!=='ENOENT') throw error;
   }
-  const text=[role,shared,local && local!==role ? '【项目补充要求】\n'+local : ''].filter(Boolean).join('\n\n');
+  const text=[role,division,shared,pairContext(store,binding),local && local!==role ? '【项目补充要求】\n'+local : ''].filter(Boolean).join('\n\n');
   return {text,digest:createHash('sha256').update(text).digest('hex')};
 }
 
@@ -263,7 +277,7 @@ export function installWorker({db, desktopDb, sessions, provider, runtime, runRe
   const saveRole=db.prepare('INSERT OR REPLACE INTO role_versions VALUES(?,?,?)');
   function roleUpdate(binding,recipient) {
     if(getNotice.get(binding.id,recipient)?.state!=='sent') return null;
-    const brief=readPairingBrief(binding,recipient);
+    const brief=readPairingBrief(binding,recipient,storePath);
     if(roleVersion.get(binding.id,recipient)?.digest===brief.digest) return null;
     return {text:'\n\n【当前协作分工，以此版为准】\n'+brief.text,
       remember:()=>saveRole.run(binding.id,recipient,brief.digest)};
@@ -277,7 +291,7 @@ export function installWorker({db, desktopDb, sessions, provider, runtime, runRe
     ' --store '+quotePS(storePath);
   const progress=ccProgress(db,id=>notesHelper+' show --binding '+id+' --side cc --progress');
   const introduction = b => '给 Claude 发信：'+helper+' send --binding '+b.id+
-    ' --id <新UUID> --text <正文>。评审加 --review，重试沿用原编号。'+pairRule;
+    ' --id <新UUID> --text <正文>。评审加 --review。登记不等于完成，状态不明先查 receipt，重试沿用原编号。'+pairRule;
 
   function validCC(binding) {
     const row = sessions.getSessionById(binding.cc);
@@ -334,7 +348,7 @@ export function installWorker({db, desktopDb, sessions, provider, runtime, runRe
           AND r.closed_reason IS NULL AND r.conclusion_id IS NULL`).get(packet.parent,binding.id))
           throw Error('原评审已结束或不属于当前配对');
         body='证据请求〔'+id+'〕\n'+body+'\n用 relay.py send --evidence-to '+id+' 返回原件或缺口。';
-        const hint='现场分散可用 --material 多次列出版本、来源和可比条件，供点选追取。影响有效性的事实随材料说明；需要独立初判时，可将你的解读放入 --interpretation-file。';
+        const hint='可重复用 --material 列版本、可比条件和来源。注明影响判断的限制，独立复核可用 --interpretation-file 分放解读。';
         if(Array.from(body+hint).length<=2500) body+=hint;
       }
       if (packet.review) body='评审委托〔'+id+'〕\n'+body+'\n请用 relay.py send --review-to '+id+' 回传简明结论。';
@@ -648,7 +662,13 @@ export function installWorker({db, desktopDb, sessions, provider, runtime, runRe
           else action='请在本聊天回答，并执行 '+replyCommand;
           prompt='Claude 来信\n'+envelope+'\n'+action;
         }
-        if(update) prompt+=update.text;
+        if(update) {
+          prompt+=update.text;
+          // Pin the submitted variant before either native call. Never reconstruct
+          // a past role from today's files or accept arbitrary suffixes.
+          if(notification) db.prepare('INSERT OR REPLACE INTO delivery_payloads VALUES(?,?)')
+            .run(mail.id,createHash('sha256').update(prompt).digest('hex'));
+        }
         invoked=true;
         const turnId=!auto && initial && mail.reply_mode==='none' && steer ? await steer(binding,mail,prompt,
           cwd=>samePath(cwd,binding.desktop_cwd) && !!stillClaimed.get(mail.id,claimed) &&
@@ -686,7 +706,7 @@ export function installWorker({db, desktopDb, sessions, provider, runtime, runRe
           content+='\n原索证问题：'+evidence.question+'\n可按材料编号追取对照。判断改变时，指出哪条证据改变了原理由。'
             +(parent?'向 Astra 提交原评审结论须显式使用 review_to '+parent.request_id:'在本会话向用户给出判断。');
         }
-        if(review) content+='\n【共享评审 '+mail.id+'】探索中可先用 send 的 evidence 选材或索证，评审保持开放。材料足够时按实际所见作答，动态判断须有帧序、视频或测量依据。最终答复自动回传一次，也可用 review_to 提交全文。';
+        if(review) content+='\n【共享评审 '+mail.id+'】动态判断需帧序、视频或测量。直接作答会自动回传一次。索证用 send 的 evidence，评审保持开放。索证、另发消息或混入新输入后，用 review_to 显式提交原评审结论。';
         if(!notification) content+='\n'+envelope;
         const needsBrief=!briefed.get({binding:binding.id});
         if(needsBrief) content+='\n\n'+ccBrief;
@@ -829,8 +849,8 @@ export function installWorker({db, desktopDb, sessions, provider, runtime, runRe
         receiver=getReceiver.get(binding.id);
       }
     }
-    const notes=handoff ? '\n交接用法见 '+fileURLToPath(new URL('./换新说明.md',import.meta.url))+'（配对 #'+binding.id+'）。' : '';
-    const role=readPairingBrief(binding,recipient);
+    const notes=handoff ? '\n换新或记录进度时查 '+fileURLToPath(new URL('./换新说明.md',import.meta.url))+'（配对 #'+binding.id+'）。' : '';
+    const role=readPairingBrief(binding,recipient,storePath);
     const brief=role.text+notes+(handoff?.notice(binding.id) || '');
     if(!claimNotice.run(binding.id,recipient).changes) return;
     try {
